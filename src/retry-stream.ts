@@ -11,6 +11,7 @@ export function retryFirst(
 	getRetries: () => number,
 	onExhausted: (error: unknown, maxRetries: number) => void,
 	getDelayMs: () => number = () => DEFAULT_DELAY_MS,
+	onFailure?: (error: unknown, willRetry: boolean) => boolean | void,
 ): StreamFn {
 	return (model, context, options) => {
 		const retries = getRetries();
@@ -35,8 +36,9 @@ export function retryFirst(
 					if (message.stopReason === "pending") throw new Error("模型响应未正常结束");
 				} catch (error) {
 					if (options?.signal?.aborted) throw error;
-					if (attempt >= maxRetries) {
-						if (retries < 0) onExhausted(error, maxRetries);
+					const stopRetry = onFailure?.(error, attempt < maxRetries) === true;
+					if (stopRetry || attempt >= maxRetries) {
+						if (!stopRetry && retries < 0) onExhausted(error, maxRetries);
 						throw error;
 					}
 					onRetry(attempt + 1, maxRetries);
@@ -44,12 +46,13 @@ export function retryFirst(
 				}
 
 				const failed = errorEvent || message.stopReason === "error" || message.stopReason === "aborted" || !!message.errorMessage;
-				if (failed && attempt < maxRetries) {
+				const stopRetry = failed && onFailure?.(message.errorMessage, attempt < maxRetries) === true;
+				if (failed && !stopRetry && attempt < maxRetries) {
 					onRetry(attempt + 1, maxRetries);
 					continue;
 				}
 				if (failed) {
-					if (retries < 0) onExhausted(message.errorMessage || "模型请求失败", maxRetries);
+					if (!stopRetry && retries < 0) onExhausted(message.errorMessage || "模型请求失败", maxRetries);
 					message = {
 						...message,
 						// 失败响应不能留下没有对应结果的工具调用。

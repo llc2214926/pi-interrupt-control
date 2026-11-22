@@ -1,6 +1,8 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { isAuthenticationError } from "./request-errors.ts";
 import { DEFAULT_DELAY_MS, retryFirst } from "./retry-stream.ts";
+import { createToolSchemaRecovery } from "./tool-schema-recovery.ts";
 
 const DEFAULT_SETTINGS = { retries: 3, delayMs: DEFAULT_DELAY_MS };
 
@@ -40,6 +42,7 @@ export function registerRetryControl(pi: ExtensionAPI) {
 		const original = runtime.streamSimple;
 		let active = true;
 		let requestNumber = 0;
+		const excludedByModel = new Map<string, Set<string>>();
 		const pendingWarnings = new Set<(summarize?: boolean) => void>();
 		const wrapped: StreamFn = (model, context, options) => {
 			// 排除其他会话、压缩/摘要、缓存预热及没有主请求 signal 的嵌套调用。
@@ -57,7 +60,20 @@ export function registerRetryControl(pi: ExtensionAPI) {
 			};
 			pendingWarnings.add(finishWarnings);
 			const { retries, delayMs } = settingsBySession.get(id) ?? DEFAULT_SETTINGS;
-			const retrying = retryFirst(original.bind(runtime), (attempt, maxRetries) => {
+			const modelKey = JSON.stringify([model.provider, model.api, model.id, model.baseUrl]);
+			let excluded = excludedByModel.get(modelKey);
+			if (!excluded) excludedByModel.set(modelKey, excluded = new Set());
+			const recovery = createToolSchemaRecovery(excluded);
+			const retrying = retryFirst((requestModel, requestContext, requestOptions) => {
+				recovery.reset();
+				return original.call(runtime, requestModel, requestContext, {
+					...requestOptions,
+					onPayload: async (payload, payloadModel) => {
+						const replacement = await requestOptions?.onPayload?.(payload, payloadModel);
+						return recovery.filterPayload(replacement === undefined ? payload : replacement);
+					},
+				});
+			}, (attempt, maxRetries) => {
 				if (!active) return;
 				retryCount = attempt;
 				const line = `Warning: 模型请求失败，先重试 ${attempt}/${maxRetries}`;
@@ -70,7 +86,17 @@ export function registerRetryControl(pi: ExtensionAPI) {
 				ctx.ui.notify(`额外重试 ${maxRetries} 次后仍失败，已停止，不触发供应商切换：${detail}`, "error");
 				// 只发起 abort；在流内部等待 agent 收尾会死锁。
 				ctx.abort();
-			}, () => delayMs);
+			}, () => delayMs, (error, willRetry) => {
+				if (!active) return;
+				if (isAuthenticationError(error)) {
+					finishWarnings(false);
+					ctx.ui.notify(`${model.provider}/${model.id} 认证失败，已停止当前运行；请检查凭据或访问权限，不重试也不触发供应商切换`, "error");
+					ctx.abort();
+					return true;
+				}
+				const name = willRetry ? recovery.exclude(error) : undefined;
+				if (name) ctx.ui.notify(`${model.provider}/${model.id} 的接口拒绝了工具 ${name} 的参数 schema，已排除该工具后重试`, "warning");
+			});
 			const stream = retrying(model, context, options);
 			// result() 不消费事件；取消只清理提示，不留下重试总结。
 			void Promise.resolve(stream).then((response) => response.result()).then(

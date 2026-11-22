@@ -10,6 +10,8 @@ A Pi extension to continue tasks with a dot, hand unfinished work to a new sessi
 - `/new-continue` generates a handoff and automatically continues in a new session. Empty sessions fall back to history in the same workspace.
 - Each main model request gets **3 extra retries**, **3 seconds** apart by default.
 - `/set-retry` changes the current session's retry count and interval. A negative count stops the run after exhaustion.
+- If an API rejects a tool's parameter schema, exclude the explicitly identified tool and retry within the remaining budget.
+- Authentication or access-denied errors stop immediately, without retries or a provider switch.
 - Only the latest retry notice is shown. It is cleared afterward, leaving one retry summary; manual cancellation leaves no summary.
 - No extra retries for other sessions, compaction, summarization, or cache warming.
 
@@ -84,12 +86,21 @@ The former `/s-new-continue` command from `pi-session-manager` has moved here as
 - Invalid arguments leave existing settings unchanged.
 - Settings live only in the current extension runtime's session memory. Reloading extensions, restarting Pi, or creating a new session restores defaults. No global configuration is written.
 
+### Tool schema rejection and authentication errors
+
+No extra configuration is needed. For example, if an API returns `invalid_json_schema` for `tools[46].parameters`, the extension locates the tool in the actual outgoing list, shows its name, and excludes it before retrying instead of repeating the same invalid request. It also recognizes `tools[n].function.parameters`, `tools.n.input_schema`, and schema errors explicitly naming a function.
+
+- Exclusions apply only to the current session and model endpoint; other models are unaffected. Reloading extensions, restarting Pi, or starting a new session clears them.
+- Recovery uses the existing `/set-retry` count and interval. It does not add attempts when the budget is exhausted.
+- Ambiguous errors, tools that cannot be uniquely identified, and providers that do not expose outgoing requests are not guessed at. A namespace containing multiple tools is never excluded wholesale.
+- HTTP 401/403 and explicit missing/invalid API-key or expired-token errors immediately abort the run, without retries or Pi fallback. This also applies with `/set-retry 0` and negative counts. Fix credentials or permissions before submitting again.
+
 ## Compatibility and limitations
 
 - Priority retries require Pi's `ModelRegistry.runtime.streamSimple`. A missing interface produces an explicit error and prevents priority retries; dot continuation still works.
 - To prevent execution of partial tool calls from failed responses, a reply is displayed only after a request completes, rather than streamed token by token.
 - Exhausting a nonnegative count may still trigger Pi's own retries, compaction, or another fallback extension. `/set-retry 0` does not disable them. Exhausting a negative count aborts the current run without initiating a provider switch.
-- All model request errors are retried first, including authentication and context-limit errors. Larger counts and intervals increase waiting time and may incur extra costs.
+- Other model request errors, including context-limit errors, still use the configured retries. Authentication and access-denied errors do not. Larger counts and intervals increase waiting time and may incur extra costs.
 - Manual cancellation stops retries. This extension never switches models or providers itself.
 
 ## License
