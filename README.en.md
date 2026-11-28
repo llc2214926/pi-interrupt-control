@@ -17,7 +17,7 @@ A Pi extension to continue tasks with a dot, hand unfinished work to a new sessi
 
 ## Installation
 
-Requires **Pi 1.5.0 or newer** and Node.js 22.19.0 or newer. No build is needed. Pi 1.4.x and earlier are unsupported for all features.
+Requires **stable Pi 1.7.0 or newer** and Node.js 22.19.0 or newer. No build is needed. Earlier Pi releases are not supported.
 
 ### From GitHub
 
