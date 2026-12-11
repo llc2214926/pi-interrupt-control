@@ -85,6 +85,18 @@ function wait(milliseconds: number, signal: AbortSignal, onTick: (remainingMs: n
 	});
 }
 
+type NotificationRequest = { outcome: "completed" | "aborted" | "error"; title: string; message: string };
+const automaticStopNotice: NotificationRequest = {
+	outcome: "aborted",
+	title: "可用性测试已停止",
+	message: "已到截止时间，可用性测试自动停止。",
+};
+const automaticErrorNotice: NotificationRequest = {
+	outcome: "error",
+	title: "可用性测试失败",
+	message: "可用性测试遇到错误，已自动停止。",
+};
+
 export function registerUsabilityTest(pi: ExtensionAPI): void {
 	let active: { stop: (reason: string) => void } | undefined;
 
@@ -167,7 +179,7 @@ export function registerUsabilityTest(pi: ExtensionAPI): void {
 			let inFlight = false;
 			let deadlineTimer: ReturnType<typeof setTimeout>;
 			const log = (message: string) => record(ctx, { ...data, message });
-			const finish = (status: "completed" | "stopped", message: string) => {
+			const finish = (status: "completed" | "stopped", message: string, notification?: NotificationRequest) => {
 				if (active !== run) return;
 				active = undefined;
 				clearTimeout(deadlineTimer);
@@ -178,19 +190,20 @@ export function registerUsabilityTest(pi: ExtensionAPI): void {
 				} finally {
 					markSession(status);
 				}
+				if (notification) pi.events.emit("pi-notice-control:notification", notification);
 			};
 			const run = {
-				stop: (reason: string) => {
+				stop: (reason: string, notification?: NotificationRequest) => {
 					if (active !== run) return;
 					try {
 						if (inFlight) log(`可用性测试第 ${data.attempts} 次请求失败（${data.model}）：${reason}，已中止请求。`);
 					} finally {
-						finish("stopped", `可用性测试停止：${reason}；${data.model}，共尝试 ${data.attempts} 次。`);
+						finish("stopped", `可用性测试停止：${reason}；${data.model}，共尝试 ${data.attempts} 次。`, notification);
 					}
 				},
 			};
 			active = run;
-			deadlineTimer = setTimeout(() => run.stop("已到截止时间"), Math.max(0, config.deadlineAt - Date.now()));
+			deadlineTimer = setTimeout(() => run.stop("已到截止时间", automaticStopNotice), Math.max(0, config.deadlineAt - Date.now()));
 			const test = async () => {
 				record(ctx, data);
 				markSession("running");
@@ -224,7 +237,11 @@ export function registerUsabilityTest(pi: ExtensionAPI): void {
 						}
 						if (!text) throw new Error("模型返回了空正文");
 						if (endedAt >= config.deadlineAt) break;
-						finish("completed", `可用性测试完成：${data.model} 第 ${data.attempts} 次请求成功。\n模型回应：${text}`);
+						finish("completed", `可用性测试完成：${data.model} 第 ${data.attempts} 次请求成功。\n模型回应：${text}`, {
+							outcome: "completed",
+							title: "可用性测试完成",
+							message: "模型 API 探测成功，可用性测试已完成。",
+						});
 						return;
 					} catch (error) {
 						endedAt = Date.now();
@@ -232,7 +249,7 @@ export function registerUsabilityTest(pi: ExtensionAPI): void {
 						inFlight = false;
 						log(`可用性测试第 ${data.attempts} 次请求失败（${data.model}）：${errorText(error)}`);
 						if (!config.retryNetworkErrors && isNetworkError(error)) {
-							run.stop("检测到网络连接故障；添加 any 参数可在断网时继续重试");
+							run.stop("检测到网络连接故障；添加 any 参数可在断网时继续重试", automaticErrorNotice);
 							return;
 						}
 					}
@@ -240,9 +257,9 @@ export function registerUsabilityTest(pi: ExtensionAPI): void {
 					const wakeAt = Math.min(retryAt, config.deadlineAt);
 					await wait(Math.max(0, wakeAt - Date.now()), controller.signal, () => showStatus(ctx, data, retryAt - Date.now()));
 				}
-				if (active === run) run.stop("已到截止时间");
+				if (active === run) run.stop("已到截止时间", automaticStopNotice);
 			};
-			void test().catch((error) => run.stop(`测试异常：${errorText(error)}`));
+			void test().catch((error) => run.stop(`测试异常：${errorText(error)}`, automaticErrorNotice));
 		},
 	});
 }

@@ -82,7 +82,7 @@ The former `/s-new-continue` command from `pi-session-manager` has moved here as
 
 The first request starts immediately. Each interval begins when the previous request ends, and the status bar counts down to the next attempt. The test stops at the next matching local time if it has not succeeded. Any non-empty model reply counts as success; each request error is recorded in the session. Each probe is sent to the selected model provider and may incur charges.
 
-By default, DNS and network connection errors stop the test. The `any` option retries those errors too. Other API errors, such as 429 or 5xx responses, are retried at the configured interval.
+By default, DNS and network connection errors stop the test. The `any` option retries those errors too. Other API errors, such as 429 or 5xx responses, are retried at the configured interval. When `pi-notice-control` is installed and enabled, automatic success, deadline stop, and unexpected stop request a desktop notification; manual stop, session shutdown, and branch changes remain silent.
 
 ### Configure retries
 
