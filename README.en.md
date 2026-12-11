@@ -10,6 +10,7 @@ A Pi extension to continue tasks with a dot, hand unfinished work to a new sessi
 - `/new-continue` generates a handoff and automatically continues in a new session. Empty sessions fall back to history in the same workspace.
 - Each main model request gets **3 extra retries**, **3 seconds** apart by default.
 - `/set-retry` changes the current session's retry count and interval. A negative count stops the run after exhaustion.
+- `/set-usability-test` periodically checks the current model's API and shows the retry countdown in the status bar.
 - If an API rejects a tool's parameter schema, exclude the explicitly identified tool and retry within the remaining budget.
 - Authentication or access-denied errors stop immediately, without retries or a provider switch.
 - Only the latest retry notice is shown. It is cleared afterward, leaving one retry summary; manual cancellation leaves no summary.
@@ -70,6 +71,18 @@ The former `/s-new-continue` command from `pi-session-manager` has moved here as
 **Cost and privacy:** This makes a summarization request and subsequent model requests. User messages, file snippets, and tool output in effective history are sent as text to the current model provider. Excluding original system messages is not a redaction guarantee. Ensure the provider is appropriate for that data.
 
 **Limits:** Summaries may omit details, and images are not fully transferred; consult the original session when needed. Model context limits apply. Failed, incomplete, or empty summaries do not switch sessions or silently truncate history. Historical session files that are symlinks, exceed 256 MiB, or use an unsupported format are rejected.
+
+### API usability test
+
+```text
+/set-usability-test 30s 16:00       Test the current model; stop on network failure
+/set-usability-test 30s 16:00 any   Also retry network failures
+/set-usability-test stop           Stop manually
+```
+
+The first request starts immediately. Each interval begins when the previous request ends, and the status bar counts down to the next attempt. The test stops at the next matching local time if it has not succeeded. Any non-empty model reply counts as success; each request error is recorded in the session. Each probe is sent to the selected model provider and may incur charges.
+
+By default, DNS and network connection errors stop the test. The `any` option retries those errors too. Other API errors, such as 429 or 5xx responses, are retried at the configured interval.
 
 ### Configure retries
 

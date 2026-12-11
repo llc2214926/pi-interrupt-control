@@ -2,6 +2,7 @@ import { VERSION, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerContinueInput } from "./continue.ts";
 import { registerNewContinue } from "./new-continue.ts";
 import { registerRetryControl } from "./retry-control.ts";
+import { registerUsabilityTest } from "./usability-test.ts";
 
 export default function interruptControl(pi: ExtensionAPI) {
 	const version = /^([1-9]\d*)\.(0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(VERSION);
@@ -12,4 +13,5 @@ export default function interruptControl(pi: ExtensionAPI) {
 	registerContinueInput(pi);
 	registerRetryControl(pi);
 	registerNewContinue(pi);
+	registerUsabilityTest(pi);
 }
